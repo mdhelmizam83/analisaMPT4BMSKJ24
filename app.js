@@ -165,15 +165,10 @@ function itemNote(list) {
 function editable(key, label, rows) {
   const v = catatan(key);
   return `<div class="ed"><label class="small muted"><b>${esc(label)}</b></label>
-    <textarea rows="${rows || 3}" data-key="${esc(key)}" ${PIN ? '' : 'readonly placeholder="Log masuk admin untuk menulis catatan"'}>${esc(v)}</textarea>
-    ${PIN ? `<button class="btn sm ghost" onclick="saveNote(this)">Simpan catatan</button>` : ''}</div>`;
+    <textarea rows="${rows || 3}" data-key="${esc(key)}" oninput="noteInput(this)" ${PIN ? '' : 'readonly placeholder="Log masuk admin untuk menulis catatan"'}>${esc(v)}</textarea>
+    ${PIN ? `<span class="small muted">💾 Auto-simpan</span>` : ''}</div>`;
 }
-async function saveNote(btn) {
-  const ta = btn.previousElementSibling; const k = ta.dataset.key;
-  await apiPost('saveCatatan', { kunci: k, nilai: ta.value }, btn);
-  const c = D.catatan.find(x => x.kunci === k); if (c) c.nilai = ta.value; else D.catatan.push({ kunci: k, nilai: ta.value });
-  toast('Catatan disimpan.');
-}
+function noteInput(ta) { DRAFT.c[ta.dataset.key] = ta.value; draftSave(); applyDraft(); scheduleFlush(1500); }
 const ctx = () => `${S.ujian}|${S.kelas || 'SEMUA'}`;
 
 /* ================= PANELS ================= */
@@ -531,19 +526,21 @@ function praPascaIntv() {
    <p class="small">Topik: <b>${esc(p.topik)}</b> · Item: ${esc(p.item_kod)} · Pra: ${esc((ujianById(p.ujian_pra_id) || {}).nama_ujian || 'manual')} · Pasca: ${esc((ujianById(p.ujian_pasca_id) || {}).nama_ujian || 'manual')}</p>
    <div class="grid g4"><div class="kpi"><div class="l">Purata pra</div><div class="v">${fmt(s.avgPra, 0)}%</div></div><div class="kpi"><div class="l">Purata pasca</div><div class="v">${fmt(s.avgPasca, 0)}%</div></div><div class="kpi"><div class="l">Meningkat</div><div class="v">${s.naik}/${s.nPair}</div></div><div class="kpi"><div class="l">Kuasai (≥${S.ambang}%)</div><div class="v">${s.kuasai}/${s.rows.length}</div></div></div>
    <p class="small muted">Skor = peratus bagi item program dalam ujian pra/pasca yang dipautkan. Guru boleh tulis skor manual (0–100) jika guna lembaran kerja/ujian kecil sendiri; skor manual mengatasi skor automatik.</p>
-   <div class="tbl-wrap"><table id="ppTbl"><thead><tr><th>#</th><th>Nama</th><th class="c">Pra %</th><th class="c">Pasca %</th><th class="c">Beza</th><th>Catatan</th></tr></thead><tbody>
+   <div class="tbl-wrap"><table id="ppTbl" oninput="rekodInput(event)"><thead><tr><th>#</th><th>Nama</th><th class="c">Pra %</th><th class="c">Pasca %</th><th class="c">Beza</th><th>Catatan</th></tr></thead><tbody>
    ${s.rows.map((x, i) => `<tr data-id="${x.m.id}"><td>${i + 1}</td><td>${esc(x.m.nama)}</td>
     <td class="c">${PIN ? `<input class="mk" name="skor_pra" inputmode="decimal" value="${esc(x.rec.skor_pra)}" placeholder="${fmt(x.pra, 0)}">` : fmt(x.pra, 0)}</td>
     <td class="c">${PIN ? `<input class="mk" name="skor_pasca" inputmode="decimal" value="${esc(x.rec.skor_pasca)}" placeholder="${fmt(x.pasca, 0)}">` : fmt(x.pasca, 0)}</td>
     <td class="c ${x.beza == null ? '' : x.beza > 0 ? 's-ok' : x.beza < 0 ? 's-no' : 's-mid'}">${x.beza == null ? '–' : (x.beza > 0 ? '+' : '') + fmt(x.beza, 0)}</td>
     <td>${PIN ? `<input name="catatan" value="${esc(x.rec.catatan)}" style="min-width:140px">` : esc(x.rec.catatan)}</td></tr>`).join('')}
    </tbody></table></div>
-   ${PIN ? `<p><button class="btn" onclick="saveRekod(this)">Simpan rekod pra/pasca</button></p>` : ''}</div>`;
+   ${PIN ? `<p class="small muted">💾 Auto-simpan aktif — skor disimpan sebaik sahaja ditaip.</p>` : ''}</div>`;
 }
-async function saveRekod(btn) {
-  const rows = $$('#ppTbl tbody tr').map(tr => ({ murid_id: tr.dataset.id, skor_pra: $('[name=skor_pra]', tr).value.trim(), skor_pasca: $('[name=skor_pasca]', tr).value.trim(), catatan: $('[name=catatan]', tr).value }));
-  if (rows.some(r => [r.skor_pra, r.skor_pasca].some(v => v !== '' && (isNaN(Number(v)) || Number(v) < 0 || Number(v) > 100)))) { toast('Skor mesti nombor 0–100.', true); return; }
-  await apiPost('saveRekodBulk', { intervensi_id: S.intv, rows }, btn); toast('Rekod disimpan.'); await load(true);
+function rekodInput(e) {
+  const x = e.target; if (!x.name) return; const tr = x.closest('tr'); const mid = tr.dataset.id; const v = x.value.trim();
+  if ((x.name === 'skor_pra' || x.name === 'skor_pasca') && v !== '' && (isNaN(Number(v)) || Number(v) < 0 || Number(v) > 100)) { x.style.background = '#fbe5e2'; setSaveState('err', '⚠ Skor mesti 0–100'); return; }
+  x.style.background = '';
+  const d = ((DRAFT.r[S.intv] = DRAFT.r[S.intv] || {})[mid] = (DRAFT.r[S.intv] || {})[mid] || {});
+  d[x.name] = x.name === 'catatan' ? x.value : v; draftSave(); applyDraft(); scheduleFlush();
 }
 
 /* ---------- OPPM ---------- */
@@ -692,25 +689,97 @@ function admMurid() {
 }
 function editMurid(id) { const m = muridById(id); const f = $('#mf'); ['id', 'nama', 'kelas', 'jantina', 'catatan'].forEach(k => f[k].value = m[k] || ''); f.scrollIntoView({ behavior: 'smooth' }); }
 async function delMurid(id, b) { if (!confirm('Padam murid ini beserta semua markahnya?')) return; await apiPost('deleteMurid', { id }, b); toast('Murid dipadam.'); await load(true); }
+/* ---------- AUTO-SIMPAN (draf disimpan dalam peranti sehingga pelayan sahkan) ---------- */
+// DRAFT = { m: { ujianId: { muridId: {kod: nilai} } }, r: { intvId: { muridId: {medan: nilai} } }, c: { kunci: teks } }
+let DRAFT = (() => { try { return JSON.parse(store('mpt4bm_draft') || '') || {}; } catch (e) { return {}; } })();
+['m', 'r', 'c'].forEach(k => { DRAFT[k] = DRAFT[k] || {}; });
+let flushTimer = null, flushing = false, saveErr = '';
+function draftSave() { store('mpt4bm_draft', JSON.stringify(DRAFT)); }
+function draftCount() { let n = 0; Object.values(DRAFT.m).forEach(u => Object.values(u).forEach(r => n += Object.keys(r).length)); Object.values(DRAFT.r).forEach(u => Object.values(u).forEach(r => n += Object.keys(r).length)); n += Object.keys(DRAFT.c).length; return n; }
+function setSaveState(st, msg) {
+  let el = $('#saveState'); if (!el) { el = document.createElement('div'); el.id = 'saveState'; el.className = 'save-state no-print'; document.body.appendChild(el); }
+  el.className = 'save-state no-print ' + st; el.textContent = msg; el.hidden = st === 'idle';
+}
+function scheduleFlush(ms) { clearTimeout(flushTimer); setSaveState('pending', '● Belum disimpan…'); flushTimer = setTimeout(flush, ms == null ? 1200 : ms); }
+// Gabung draf ke dalam data tempatan supaya paparan sentiasa tunjuk nilai terkini
+function applyDraft() {
+  if (!D) return;
+  Object.keys(DRAFT.m).forEach(uid => Object.keys(DRAFT.m[uid]).forEach(mid => {
+    let row = markRow(uid, mid); if (!row) { row = { ujian_id: uid, murid_id: mid, jumlah_peratus: '' }; D.markah.push(row); }
+    Object.assign(row, DRAFT.m[uid][mid]);
+  }));
+  Object.keys(DRAFT.r).forEach(iid => Object.keys(DRAFT.r[iid]).forEach(mid => {
+    let row = (D.rekod || []).find(x => x.intervensi_id === iid && x.murid_id === mid); if (!row) { row = { intervensi_id: iid, murid_id: mid }; D.rekod.push(row); }
+    Object.assign(row, DRAFT.r[iid][mid]);
+  }));
+  Object.keys(DRAFT.c).forEach(k => { const c = D.catatan.find(x => x.kunci === k); if (c) c.nilai = DRAFT.c[k]; else D.catatan.push({ kunci: k, nilai: DRAFT.c[k] }); });
+}
+async function flush() {
+  clearTimeout(flushTimer);
+  if (flushing) { flushTimer = setTimeout(flush, 800); return; }
+  if (!draftCount()) { setSaveState('ok', '✓ Semua disimpan'); setTimeout(() => { if (!draftCount()) setSaveState('idle', ''); }, 2500); return; }
+  if (!PIN) { setSaveState('err', '⚠ Log masuk admin untuk simpan draf'); return; }
+  flushing = true; setSaveState('saving', '⟳ Menyimpan…');
+  const snap = JSON.parse(JSON.stringify(DRAFT));
+  try {
+    for (const uid of Object.keys(snap.m)) {
+      const rows = Object.keys(snap.m[uid]).map(mid => Object.assign({ murid_id: mid }, snap.m[uid][mid]));
+      if (rows.length) await apiPost('saveMarkahBulk', { ujian_id: uid, rows });
+      clearSent(DRAFT.m, snap.m, uid);
+    }
+    for (const iid of Object.keys(snap.r)) {
+      const rows = Object.keys(snap.r[iid]).map(mid => Object.assign({ murid_id: mid }, snap.r[iid][mid]));
+      if (rows.length) await apiPost('saveRekodBulk', { intervensi_id: iid, rows });
+      clearSent(DRAFT.r, snap.r, iid);
+    }
+    for (const k of Object.keys(snap.c)) {
+      await apiPost('saveCatatan', { kunci: k, nilai: snap.c[k] });
+      if (DRAFT.c[k] === snap.c[k]) delete DRAFT.c[k];
+    }
+    draftSave(); saveErr = '';
+    if (draftCount()) { flushing = false; return flush(); }
+    setSaveState('ok', '✓ Semua disimpan'); setTimeout(() => { if (!draftCount()) setSaveState('idle', ''); }, 2500);
+  } catch (e) {
+    draftSave(); saveErr = netMsg(e);
+    setSaveState('err', '⚠ Belum disimpan — akan cuba semula. Data selamat dalam peranti ini.');
+    if (PIN) flushTimer = setTimeout(flush, 15000);
+  } finally { flushing = false; }
+}
+// Buang hanya medan yang nilainya tidak berubah sejak dihantar
+function clearSent(live, sent, id) {
+  const L = live[id], Sx = sent[id]; if (!L) return;
+  Object.keys(Sx).forEach(mid => { if (!L[mid]) return; Object.keys(Sx[mid]).forEach(k => { if (L[mid][k] === Sx[mid][k]) delete L[mid][k]; }); if (!Object.keys(L[mid]).length) delete L[mid]; });
+  if (!Object.keys(L).length) delete live[id];
+}
+window.addEventListener('beforeunload', e => { if (draftCount()) { draftSave(); e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('online', () => { if (draftCount()) flush(); });
+
 function admMarkah() {
   const its = items(); const ms = muridKelas(); const u = ujianById(S.ujian);
   if (!u) { $('#adm').innerHTML = '<div class="card">Cipta ujian dahulu (tab Ujian), kemudian pilih di bar atas.</div>'; return; }
+  const dr = DRAFT.m[S.ujian] || {};
   $('#adm').innerHTML = `<div class="card"><h3>Isi Markah: ${esc(u.nama_ujian)} · ${esc(S.kelas || 'Semua kelas')}</h3>
+   <div class="ok-note">💾 <b>Auto-simpan:</b> setiap markah disimpan sendiri sebaik sahaja ditaip (lihat status di bawah kanan). Jika internet terputus, markah disimpan dalam telefon dan dihantar semula secara automatik.</div>
    <p class="small muted">Isi markah setiap item (maks dalam kurungan). Jumlah % dikira automatik jika item diisi; jika hanya ada markah keseluruhan, isi lajur "Jumlah %" sahaja. Tukar ujian/kelas di bar atas.</p>
    <div class="tbl-wrap"><table id="mkT"><thead><tr><th class="sticky">Nama</th>${its.map(i => `<th class="c">${esc(i.kod)}<br><span class="small">(${i.max})</span></th>`).join('')}<th class="c">Jumlah %</th></tr></thead><tbody>
-   ${ms.map(m => { const r = markRow(S.ujian, m.id) || {}; return `<tr data-id="${m.id}"><td class="sticky small">${esc(m.nama)}</td>${its.map(i => `<td><input class="mk" data-k="${esc(i.kod)}" data-max="${i.max}" inputmode="decimal" value="${esc(r[i.kod])}"></td>`).join('')}<td><input class="mk" data-k="jumlah_peratus" inputmode="decimal" value="${esc(r.jumlah_peratus)}"></td></tr>`; }).join('')}
-   </tbody></table></div><p><button class="btn" id="mkSave">Simpan semua markah</button></p></div>`;
+   ${ms.map(m => { const r = markRow(S.ujian, m.id) || {}; const d = dr[m.id] || {}; const cell = (k, mx) => `<td><input class="mk${k in d ? ' dirty' : ''}" data-k="${esc(k)}" ${mx ? `data-max="${mx}"` : ''} inputmode="decimal" value="${esc(r[k])}"></td>`;
+     return `<tr data-id="${m.id}"><td class="sticky small">${esc(m.nama)}</td>${its.map(i => cell(i.kod, i.max)).join('')}${cell('jumlah_peratus')}</tr>`; }).join('')}
+   </tbody></table></div><p><button class="btn" id="mkSave">💾 Simpan sekarang</button> <span class="small muted">(tidak wajib — auto-simpan sudah berjalan)</span></p></div>`;
   $('#mkT').addEventListener('input', e => {
-    const tr = e.target.closest('tr'); if (e.target.dataset.k === 'jumlah_peratus') return;
-    const ins = $$('input[data-max]', tr); if (ins.some(x => x.value !== '')) { const raw = ins.reduce((s, x) => s + (Number(x.value) || 0), 0); $('[data-k=jumlah_peratus]', tr).value = r1(raw / totalMax() * 100); }
-    const v = Number(e.target.value), mx = Number(e.target.dataset.max); e.target.style.background = e.target.value !== '' && (isNaN(v) || v < 0 || v > mx) ? '#fbe5e2' : '';
+    const x = e.target, tr = x.closest('tr'), mid = tr.dataset.id, uid = S.ujian;
+    const v = x.value.trim(), mx = Number(x.dataset.max || 100), n = Number(v);
+    const bad = v !== '' && (isNaN(n) || n < 0 || n > mx);
+    x.style.background = bad ? '#fbe5e2' : '';
+    if (bad) { setSaveState('err', '⚠ Markah luar julat (kotak merah) tidak disimpan'); return; }
+    const d = ((DRAFT.m[uid] = DRAFT.m[uid] || {})[mid] = (DRAFT.m[uid] || {})[mid] || {});
+    d[x.dataset.k] = v; x.classList.add('dirty');
+    if (x.dataset.max) {
+      const ins = $$('input[data-max]', tr); const jp = $('[data-k=jumlah_peratus]', tr);
+      if (ins.some(y => y.value.trim() !== '')) { jp.value = r1(ins.reduce((s2, y) => s2 + (Number(y.value) || 0), 0) / totalMax() * 100); d.jumlah_peratus = String(jp.value); jp.classList.add('dirty'); }
+    }
+    draftSave(); applyDraft(); scheduleFlush();
   });
-  $('#mkSave').onclick = async e => {
-    let bad = false;
-    const rows = $$('#mkT tbody tr').map(tr => { const o = { murid_id: tr.dataset.id }; $$('input', tr).forEach(x => { const v = x.value.trim(); const mx = Number(x.dataset.max || 100); if (v !== '' && (isNaN(Number(v)) || Number(v) < 0 || Number(v) > mx)) bad = true; o[x.dataset.k] = v; }); return o; });
-    if (bad) { toast('Ada markah melebihi markah penuh / bukan nombor (kotak merah).', true); return; }
-    await apiPost('saveMarkahBulk', { ujian_id: S.ujian, rows }, e.target); toast('Markah disimpan.'); await load(true);
-  };
+  $('#mkSave').onclick = () => flush();
 }
 function csvHeaders() { return ['nama', 'kelas', 'jantina', 'jumlah_peratus'].concat(items().map(i => i.kod)); }
 function dlTemplate(withNames) {
@@ -814,7 +883,7 @@ function fillFilters() {
   $('#dataNote').textContent = 'Dikemas kini: ' + (D.masa || '');
 }
 async function load(fresh) {
-  try { D = await apiGet(fresh); $('#loading').hidden = true; fillFilters(); render(); }
+  try { D = await apiGet(fresh); applyDraft(); $('#loading').hidden = true; fillFilters(); render(); if (draftCount() && PIN) scheduleFlush(500); }
   catch (e) { $('#loading').hidden = false; $('#loading').innerHTML = `<b>Gagal memuatkan data.</b><br>${esc(netMsg(e))}<br><br><button class="btn" onclick="load()">Cuba lagi</button>`; }
 }
 function boot() {
