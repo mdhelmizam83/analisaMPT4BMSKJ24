@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Analisa MPT4 Bahasa Melayu</title>
+<meta name="theme-color" content="#1e3a5f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar no-print">
+  <button class="icon-btn" id="btnMenu" aria-label="Buka menu">☰</button>
+  <img id="topLogo" class="top-logo" alt="" hidden>
+  <div class="top-title">
+    <strong id="topSchool">Sistem Analisa MPT4 BM</strong>
+    <span id="topSub">Bahasa Melayu · Tahun 4</span>
+  </div>
+  <button class="icon-btn" id="btnReload" aria-label="Muat semula data" title="Muat semula data">⟳</button>
+</header>
+
+<div class="filterbar no-print">
+  <label>Ujian <select id="fUjian"></select></label>
+  <label>Kelas <select id="fKelas"></select></label>
+  <span id="dataNote" class="muted small"></span>
+</div>
+
+<nav id="sidebar" class="sidebar no-print" aria-label="Menu utama">
+  <div class="side-head">Menu</div>
+  <a href="#dashboard" data-p="dashboard">📊 Ringkasan</a>
+  <a href="#item" data-p="item">🧭 Pemetaan &amp; Analisa Item</a>
+  <a href="#matriks" data-p="matriks">🔲 Matriks Penguasaan Murid</a>
+  <a href="#profil" data-p="profil">👤 Profil Murid (Dialog Prestasi)</a>
+  <a href="#rca" data-p="rca">🐟 RCA (Punca Masalah)</a>
+  <a href="#pdca" data-p="pdca">🔄 PDCA</a>
+  <a href="#intervensi" data-p="intervensi">🎯 Program Intervensi</a>
+  <a href="#prapasca" data-p="prapasca">📈 Rekod Sebelum &amp; Selepas</a>
+  <a href="#oppm" data-p="oppm">🗂️ OPPM</a>
+  <a href="#opr" data-p="opr">📄 OPR</a>
+  <a href="#admin" data-p="admin">⚙️ Panel Admin</a>
+</nav>
+<div id="scrim" class="scrim no-print" hidden></div>
+
+<main id="main">
+  <div id="loading" class="loading">Memuatkan data…</div>
+  <section class="panel" id="p-dashboard"></section>
+  <section class="panel" id="p-item"></section>
+  <section class="panel" id="p-matriks"></section>
+  <section class="panel" id="p-profil"></section>
+  <section class="panel" id="p-rca"></section>
+  <section class="panel" id="p-pdca"></section>
+  <section class="panel" id="p-intervensi"></section>
+  <section class="panel" id="p-prapasca"></section>
+  <section class="panel" id="p-oppm"></section>
+  <section class="panel" id="p-opr"></section>
+  <section class="panel" id="p-admin"></section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog id="dlg" class="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgBody"></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn ghost" id="dlgCancel">Batal</button>
+      <button type="submit" class="btn" id="dlgOk">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
