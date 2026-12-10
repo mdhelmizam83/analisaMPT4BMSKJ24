@@ -1,5 +1,6 @@
 /* Sistem Analisa MPT4 Bahasa Melayu — frontend */
 'use strict';
+const APP_VER = '2026-12-10c';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 let D = null;
@@ -627,14 +628,14 @@ function renderAdmin() {
       e.preventDefault(); const pin = e.target.pin.value.trim(); if (!pin) return;
       // Masuk terus; PIN disahkan oleh pelayan di belakang tabir (dan sekali lagi setiap kali simpan)
       PIN = pin; store('mpt4bm_pin', PIN); render(); toast('Menyemak PIN…');
-      apiPost('login', {}).then(() => toast('Log masuk berjaya.')).catch(() => { if (!PIN) { render(); toast('PIN admin salah.', true); } });
+      apiPost('login', {}).then(() => { store('mpt4bm_pin_ok', '1'); toast('Log masuk berjaya.'); if (draftCount()) flush(); }).catch(() => { if (!PIN) { render(); toast('PIN admin salah. Markah TIDAK akan disimpan selagi PIN salah.', true); } });
     };
     return;
   }
-  const tabs = [['tetapan', 'Tetapan Sekolah'], ['ujian', 'Ujian'], ['murid', 'Murid'], ['markah', 'Isi Markah'], ['csv', 'Import CSV'], ['itemmap', 'Pemetaan Item'], ['eksport', 'Eksport'], ['pin', 'Tukar PIN']];
+  const tabs = [['tetapan', 'Tetapan Sekolah'], ['ujian', 'Ujian'], ['murid', 'Murid'], ['markah', 'Isi Markah'], ['csv', 'Import CSV'], ['itemmap', 'Pemetaan Item'], ['eksport', 'Eksport'], ['pin', 'Tukar PIN'], ['diag', 'Diagnostik']];
   el.innerHTML = `<div class="panel-head"><h2>Panel Admin</h2><div class="actions"><button class="btn ghost sm" onclick="PIN='';store('mpt4bm_pin',null);render()">Log keluar</button></div></div>
    <div class="tabs">${tabs.map(t => `<button class="${S.adminTab === t[0] ? 'on' : ''}" onclick="S.adminTab='${t[0]}';render()">${t[1]}</button>`).join('')}</div><div id="adm"></div>`;
-  ({ tetapan: admTetapan, ujian: admUjian, murid: admMurid, markah: admMarkah, csv: admCsv, itemmap: admItem, eksport: admEksport, pin: admPin })[S.adminTab]();
+  ({ tetapan: admTetapan, ujian: admUjian, murid: admMurid, markah: admMarkah, csv: admCsv, itemmap: admItem, eksport: admEksport, pin: admPin, diag: admDiag })[S.adminTab]();
 }
 function admTetapan() {
   const t = T();
@@ -699,6 +700,7 @@ function draftCount() { let n = 0; Object.values(DRAFT.m).forEach(u => Object.va
 function setSaveState(st, msg) {
   let el = $('#saveState'); if (!el) { el = document.createElement('div'); el.id = 'saveState'; el.className = 'save-state no-print'; document.body.appendChild(el); }
   el.className = 'save-state no-print ' + st; el.textContent = msg; el.hidden = st === 'idle';
+  el.onclick = () => { if (st === 'err') { if (!PIN) go('admin'); else flush(); } };
 }
 function scheduleFlush(ms) { clearTimeout(flushTimer); setSaveState('pending', '● Belum disimpan…'); flushTimer = setTimeout(flush, ms == null ? 1200 : ms); }
 // Gabung draf ke dalam data tempatan supaya paparan sentiasa tunjuk nilai terkini
@@ -718,13 +720,21 @@ async function flush() {
   clearTimeout(flushTimer);
   if (flushing) { flushTimer = setTimeout(flush, 800); return; }
   if (!draftCount()) { setSaveState('ok', '✓ Semua disimpan'); setTimeout(() => { if (!draftCount()) setSaveState('idle', ''); }, 2500); return; }
-  if (!PIN) { setSaveState('err', '⚠ Log masuk admin untuk simpan draf'); return; }
+  if (!PIN) { saveErr = 'Belum log masuk / PIN ditolak'; setSaveState('err', '⚠ BELUM DISIMPAN: PIN admin tiada atau salah. Log masuk semula di Panel Admin.'); return; }
   flushing = true; setSaveState('saving', '⟳ Menyimpan…');
   const snap = JSON.parse(JSON.stringify(DRAFT));
   try {
     for (const uid of Object.keys(snap.m)) {
       const rows = Object.keys(snap.m[uid]).map(mid => Object.assign({ murid_id: mid }, snap.m[uid][mid]));
-      if (rows.length) await apiPost('saveMarkahBulk', { ujian_id: uid, rows });
+      if (rows.length) {
+        const res = await apiPost('saveMarkahBulk', { ujian_id: uid, rows });
+        if (!res || !res.saved) throw new Error('Backend versi lama — sila Deploy › Manage deployments › New version.');
+        const bad = [];
+        res.saved.forEach(sv => { const sent = snap.m[uid][sv.murid_id] || {}; Object.keys(sent).forEach(k => {
+          const a = String(sent[k]).trim(), b = sv[k] == null ? '' : String(sv[k]).trim();
+          if (!(a === b || (a !== '' && b !== '' && Math.abs(Number(a) - Number(b)) < 0.05))) bad.push(k); }); });
+        if (bad.length) throw new Error('Pelayan tidak menyimpan lajur: ' + bad.slice(0, 5).join(', ') + '. Semak tajuk lajur dalam sheet Markah.');
+      }
       clearSent(DRAFT.m, snap.m, uid);
     }
     for (const iid of Object.keys(snap.r)) {
@@ -741,7 +751,7 @@ async function flush() {
     setSaveState('ok', '✓ Semua disimpan'); setTimeout(() => { if (!draftCount()) setSaveState('idle', ''); }, 2500);
   } catch (e) {
     draftSave(); saveErr = netMsg(e);
-    setSaveState('err', '⚠ Belum disimpan — akan cuba semula. Data selamat dalam peranti ini.');
+    setSaveState('err', '⚠ BELUM DISIMPAN: ' + saveErr + ' (tekan untuk cuba lagi)');
     if (PIN) flushTimer = setTimeout(flush, 15000);
   } finally { flushing = false; }
 }
@@ -846,6 +856,38 @@ function exportCsv() {
   const lines = [h.map(csvCell).join(',')].concat(list.map(r => [r.m.nama, r.m.kelas].concat(its.map(i => r.hasItems ? r.sc[i.kod] : '')).concat([r.raw, r1(r.pct), gradeOf(r.pct).g]).concat(KEMAHIRAN.map(k => r.kem[k] ? r1(r.kem[k].pct) : '')).concat(tl.map(t => r.topik[t] ? r1(r.topik[t].pct) : '')).concat([r.weak.join('; '), bandOf(r.pct).nama]).map(csvCell).join(',')));
   download(`analisa_MPT4_BM_${(S.kelas || 'semua').replace(/\s+/g, '_')}.csv`, lines.join('\n'));
 }
+function verCheck() {
+  let el = $('#verWarn');
+  const ok = D && D.ver === APP_VER;
+  if (ok) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'verWarn'; el.className = 'ver-warn no-print'; $('#main').prepend(el); }
+  el.innerHTML = `⚠ <b>Backend Apps Script belum dikemas kini</b> (versi pelayan: ${esc(D && D.ver || 'lama')}, versi app: ${APP_VER}). Markah mungkin tidak disimpan. Buka Apps Script › tampal Code.gs baharu › <b>Deploy › Manage deployments › ✏️ › Version: New version › Deploy</b>.`;
+}
+function admDiag() {
+  const n = draftCount();
+  $('#adm').innerHTML = `<div class="card"><h3>Diagnostik Sistem</h3><div class="tbl-wrap"><table class="kv"><tbody>
+   <tr><td>Versi app (telefon)</td><td><b>${APP_VER}</b></td></tr>
+   <tr><td>Versi backend (Apps Script)</td><td><b>${esc(D.ver || 'LAMA — perlu New version')}</b> ${D.ver === APP_VER ? '<span class="chip g">Sepadan</span>' : '<span class="chip r">Tidak sepadan</span>'}</td></tr>
+   <tr><td>PIN admin</td><td>${PIN ? (store('mpt4bm_pin_ok') ? '<span class="chip g">Disahkan</span>' : '<span class="chip y">Belum disahkan</span>') : '<span class="chip r">Tiada</span>'}</td></tr>
+   <tr><td>Markah/catatan belum dihantar</td><td><b>${n}</b></td></tr>
+   <tr><td>Ralat terakhir</td><td>${esc(saveErr || '—')}</td></tr>
+   <tr><td>URL API</td><td class="small">${esc(API_URL)}</td></tr>
+  </tbody></table></div>
+  <div class="actions" style="margin-top:10px"><button class="btn" onclick="flush()">Hantar draf sekarang</button><button class="btn ghost" onclick="testSave(this)">Uji simpan ke Sheet</button><button class="btn ghost" onclick="clearAppCache()">Kosongkan cache app & muat semula</button></div>
+  <p id="diagOut" class="small"></p></div>`;
+}
+async function testSave(btn) {
+  const out = $('#diagOut'); out.textContent = 'Menguji…';
+  try {
+    const k = 'ujian_simpan|' + Date.now(); await apiPost('saveCatatan', { kunci: 'ujian_simpan', nilai: k }, btn);
+    const d = await apiGet(true); const c = (d.catatan || []).find(x => x.kunci === 'ujian_simpan');
+    out.innerHTML = c && c.nilai === k ? '✅ Berjaya: data ditulis dan dibaca semula dari Google Sheet.' : '❌ Data ditulis tetapi tidak dibaca semula. Semak Sheet "Catatan".';
+  } catch (e) { out.textContent = '❌ Gagal: ' + netMsg(e); }
+}
+async function clearAppCache() {
+  try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } if (navigator.serviceWorker) { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } } catch (e) { }
+  location.reload();
+}
 function admPin() {
   $('#adm').innerHTML = `<div class="card" style="max-width:420px"><form id="pf" class="form"><label class="full">PIN baharu (min 4 aksara)<input name="p1" type="password" required></label><label class="full">Ulang PIN baharu<input name="p2" type="password" required></label><button class="btn">Tukar PIN</button></form></div>`;
   $('#pf').onsubmit = async e => { e.preventDefault(); const f = e.target; if (f.p1.value !== f.p2.value) { toast('PIN tidak sama.', true); return; } await apiPost('changePin', { newPin: f.p1.value }, $('button', f)); PIN = f.p1.value.trim(); store('mpt4bm_pin', PIN); toast('PIN ditukar.'); };
@@ -883,7 +925,7 @@ function fillFilters() {
   $('#dataNote').textContent = 'Dikemas kini: ' + (D.masa || '');
 }
 async function load(fresh) {
-  try { D = await apiGet(fresh); applyDraft(); $('#loading').hidden = true; fillFilters(); render(); if (draftCount() && PIN) scheduleFlush(500); }
+  try { D = await apiGet(fresh); applyDraft(); verCheck(); $('#loading').hidden = true; fillFilters(); render(); if (draftCount() && PIN) scheduleFlush(500); }
   catch (e) { $('#loading').hidden = false; $('#loading').innerHTML = `<b>Gagal memuatkan data.</b><br>${esc(netMsg(e))}<br><br><button class="btn" onclick="load()">Cuba lagi</button>`; }
 }
 function boot() {
